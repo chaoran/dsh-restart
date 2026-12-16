@@ -1,0 +1,34 @@
+# @chaoran/dsh-restart bundle patch.
+#
+# One host row. The plugin registers `dsh_restart` on each main conversation
+# and waits for every other running conversation before restarting DSH.
+#
+# Restart method, in order for supervisor: auto
+#   1. a non-empty `restartCommand`
+#   2. launchd on macOS (configured or auto-detected dsh job)
+#   3. systemd on Linux (configured or auto-detected service unit)
+#   4. relaunch the same Node process with the same argv and cwd
+#
+# Override these defaults in your profile's cordis.patch.yml under this row id.
+- insert:
+    - id: dsh-restart
+      name: '@chaoran/dsh-restart'
+      config:
+        enabled: true
+        # auto | command | launchd | systemd | relaunch
+        supervisor: auto
+        # restartCommand: ''
+        # launchdLabel: ai.deepseek.dshweb
+        # systemdUnit: dsh-web.service
+        # systemdScope: auto
+        # Wait for other conversations to go idle before restarting (8 h).
+        # drainTimeoutMs: 28800000
+        # pollIntervalMs: 2000
+        # Time between the drain finishing and the restart (3 s).
+        # delayMs: 3000
+        # Log the currently running conversations every 2 min.
+        # reportIntervalMs: 120000
+        # How long an intent from the previous process stays valid (15 min).
+        # intentMaxAgeMs: 900000
+        # How long to watch a failed worker outcome (2 min).
+        # outcomeWaitMs: 120000

@@ -1,0 +1,52 @@
+{
+  "name": "@chaoran/dsh-restart",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A standalone dsh_restart tool for DeepSeek Harness: gracefully drain running conversations, restart DSH through the available process manager, and tell the initiating conversation when the service is back.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib/*.js",
+    "lib/*.mjs",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "restart",
+    "dsh_restart"
+  ],
+  "homepage": "https://github.com/chaoran/dsh-restart#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chaoran/dsh-restart.git"
+  },
+  "bugs": {
+    "url": "https://github.com/chaoran/dsh-restart/issues"
+  },
+  "license": "MIT",
+  "author": "chaoran"
+}

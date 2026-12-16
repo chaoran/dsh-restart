@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "服务重启",
+    "description": "为主会话添加 dsh_restart 工具：等待其他运行中的会话结束后重启 DSH。有 launchd / systemd 时用它们重启，也可以配置自定义命令；都没有时由脱离的 worker 重新拉起同一进程。重启完成后会通知发起重启的会话。"
+  }
+}

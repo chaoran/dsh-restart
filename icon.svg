@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Restart DSH">
+  <!-- Original mark: two arcs forming a cycle with arrowheads on opposite sides. -->
+  <path d="M4.48 9.26A8 8 0 0 1 19.52 9.26"/>
+  <path d="M19.52 14.74A8 8 0 0 1 4.48 14.74"/>
+  <path d="M19.52 12.4 17.25 9.26h4.54z" fill="currentColor" stroke="none"/>
+  <path d="M4.48 11.6 2.21 14.74h4.54z" fill="currentColor" stroke="none"/>
+</svg>

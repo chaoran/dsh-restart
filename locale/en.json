@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Service restart",
+    "description": "Adds the dsh_restart tool to main conversations. It waits for every other running conversation, restarts DSH through launchd, systemd, a custom command, or a detached relaunch when no supervisor is available, then messages the conversation that asked for the restart."
+  }
+}
