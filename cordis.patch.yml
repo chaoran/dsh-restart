@@ -5,9 +5,11 @@
 #
 # Restart method, in order for supervisor: auto
 #   1. a non-empty `restartCommand`
-#   2. launchd on macOS (configured or auto-detected dsh job)
-#   3. systemd on Linux (configured or auto-detected service unit)
-#   4. relaunch the same Node process with the same argv and cwd
+#   2. launchd on macOS (XPC_SERVICE_NAME / launchctl list / launchctl print)
+#   3. systemd on Linux (SYSTEMD_EXEC_PID / /proc/<pid>/cgroup / ancestor unit)
+#   4. relaunch the same Node process with the same argv, cwd and environment
+# Relaunch is refused when a service manager owns the process but its label or
+# unit cannot be determined; the asking conversation is told what to configure.
 #
 # Override these defaults in your profile's cordis.patch.yml under this row id.
 - insert:

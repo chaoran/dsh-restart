@@ -1,6 +1,6 @@
 {
   "name": "@chaoran/dsh-restart",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "A standalone dsh_restart tool for DeepSeek Harness: gracefully drain running conversations, restart DSH through the available process manager, and tell the initiating conversation when the service is back.",
   "main": "index.js",

@@ -39,6 +39,11 @@ dsh plugin --profile <profile> add /path/to/dsh_restart
 
 ## 重启方式
 
+worker 先读**这个 DSH 是怎么被启动的**，再把 DSH 进程及其祖先进程与服务管理器的记录对照：
+
+- macOS：进程环境里的 `XPC_SERVICE_NAME`（启动它的 launchd 任务），再用 `launchctl list` 对照祖先 pid，并用 `launchctl print` 的任务描述确认。`0` 这类占位值会被忽略。
+- Linux：`SYSTEMD_EXEC_PID` / `INVOCATION_ID`、自己的 `/proc/<pid>/cgroup`，其次看包装器（`npm start`、`npx dsh`）的 cgroup 和祖先进程所在的 systemd unit。
+
 `supervisor: auto`（默认）时，worker 按以下顺序选择：
 
 | 顺序 | 方式 | 条件 |
@@ -46,7 +51,9 @@ dsh plugin --profile <profile> add /path/to/dsh_restart
 | 1 | `restartCommand` | 配置了自定义 shell 命令。 |
 | 2 | launchd | macOS，且配置或自动识别到了 DSH 的 launchd 任务。执行 `launchctl kickstart -k gui/<uid>/<label>`。 |
 | 3 | systemd | Linux，且配置或自动识别到了 DSH 的 service。执行 `systemctl [--user] restart <unit>`。 |
-| 4 | relaunch | 没找到进程管理器。停掉旧进程，用相同的 Node 可执行文件、argv 和工作目录重新启动。 |
+| 4 | relaunch | 没有任何证据表明 DSH 由服务管理器托管。停掉旧进程，用相同的 Node 可执行文件、argv、工作目录和环境重新启动。 |
+
+**被服务管理器托管的进程不会走 relaunch。** 如果 DSH 确实由 launchd / systemd 托管、但没能确定 label 或 unit，这次重启会被拒绝，并告诉发起会话看到了哪些 label / unit、该设置哪个配置项——而不是留下一个死掉的 unit，或者再起一个实例。
 
 relaunch 兜底可以让 DSH 继续运行，但新的 `dsh web` 会打印新的访问 URL。它的 stdout/stderr 会写到 `<dataDir>/restart.log`，在那里面找新的 `dsh web: http…` 行。如果 DSH 是由 launchd / systemd 的包装脚本启动的，建议显式设置 `launchdLabel` 或 `systemdUnit`，让进程管理器来重启。
 
@@ -73,8 +80,8 @@ relaunch 兜底可以让 DSH 继续运行，但新的 `dsh web` 会打印新的�
 | `enabled` | `true` | 设为 `false` 可保留安装但不启用。 |
 | `supervisor` | `auto` | 选择重启方式，或强制 `command` / `launchd` / `systemd` / `relaunch`。 |
 | `restartCommand` | `""` | 自定义重启命令。在 `auto` 里最先尝试。 |
-| `launchdLabel` | `""` | launchd 任务名。为空时从进程的祖先进程链中查找 DSH 的 launchd 任务。 |
-| `systemdUnit` | `""` | systemd 服务名。为空时从进程 cgroup 读取。 |
+| `launchdLabel` | `""` | launchd 任务名。为空时依次取 `XPC_SERVICE_NAME`、DSH 进程或其祖先进程所属的任务。 |
+| `systemdUnit` | `""` | systemd 服务名。为空时依次从启动环境、DSH 自己的 cgroup、包装器（`npm`、`npx`）的 cgroup 中取。 |
 | `systemdScope` | `auto` | `user`、`system` 或 `auto`（按 cgroup 判断）。 |
 | `drainTimeoutMs` | `28800000`（8 小时） | 等待其它会话的最长时间，超时则取消。 |
 | `delayMs` | `3000` | 排空完成到真正重启之间的等待，让日志和状态落盘。 |
@@ -95,7 +102,8 @@ relaunch 兜底可以让 DSH 继续运行，但新的 `dsh web` 会打印新的�
 
 - 重启前，除了发起重启的会话，这个 DSH 进程里的所有会话都必须空闲；子代理也算。
 - 不要同时启用另一个 `dsh_restart` 注册。例如旧的 `@local/dsh-admin` 有自带的 `agentRestartTool`，使用本插件前请把它关掉，或者关掉本插件。
-- 自动识别比较保守，不会把 Terminal.app 或无关的 launchd 任务当成 DSH 服务。用自定义包装脚本启动时，请显式设置 label 或 unit。
+- 自动识别比较保守：不会把 Terminal.app 或无关的 launchd 任务当成 DSH 服务，会忽略 `0` 这类占位 label，也不会对任何由服务管理器托管的进程执行 relaunch。用自定义包装脚本启动时，请显式设置 label 或 unit。
+- relaunch 计划文件里带有 DSH 的环境变量（文件权限 `0600`，位于工作区之外），因为此时没有服务管理器为替换进程提供环境。不要把数据目录的权限放宽。
 - `restartCommand` 是受信任的本地配置，不会在沙箱里执行。请不要让不可信的人修改 profile。
 - 插件不连接聊天服务，只会向发起重启的会话发送重启完成通知。
 - 已在 macOS 上用 DSH 0.2.2-rc.5 测试；Linux 的 systemd 识别有单元测试；Windows 不在测试范围内。

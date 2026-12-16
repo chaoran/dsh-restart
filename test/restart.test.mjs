@@ -12,9 +12,13 @@ import { createRestartManager, runningSessions } from '../lib/restart.js'
 import {
   describeMethod,
   detectLaunchdLabel,
+  isLaunchdJobName,
+  launchdContext,
   parseLaunchdList,
   parseSystemdCgroup,
   resolveMethod,
+  resolveSystemd,
+  systemdContext,
 } from '../lib/supervisor.js'
 
 const workerFile = fileURLToPath(new URL('../lib/restart-worker.mjs', import.meta.url))
@@ -131,6 +135,7 @@ test('resolveMethod follows the documented priority', () => {
   const base = {
     supervisor: 'auto',
     platform: 'linux',
+    pid: 42,
     cgroupText: '0::/user.slice/user-501.slice/user@501.service/app.slice/dsh-web.service\n',
     pidChain: [42],
   }
@@ -142,23 +147,155 @@ test('resolveMethod follows the documented priority', () => {
     method: 'systemd',
     unit: 'dsh-web.service',
     scope: 'user',
+    source: 'context',
   })
   assert.deepEqual(resolveMethod({ ...base, systemdUnit: 'custom.service', systemdScope: 'system' }), {
     method: 'systemd',
     unit: 'custom.service',
     scope: 'system',
+    source: 'configured',
   })
   assert.deepEqual(resolveMethod({
     platform: 'darwin',
     launchdListOutput: '42 0 ai.deepseek.dshweb\n',
     pidChain: [42],
-  }), { method: 'launchd', label: 'ai.deepseek.dshweb' })
-  assert.deepEqual(resolveMethod({ platform: 'darwin', pidChain: [42] }), { method: 'relaunch' })
+  }), { method: 'launchd', label: 'ai.deepseek.dshweb', source: 'detected' })
+  assert.deepEqual(resolveMethod({ platform: 'darwin', pid: 42, pidChain: [42] }), { method: 'relaunch' })
   assert.equal(resolveMethod({ supervisor: 'command', restartCommand: '' }).method, 'error')
   assert.equal(resolveMethod({ supervisor: 'launchd', platform: 'darwin' }).method, 'error')
   assert.equal(resolveMethod({ supervisor: 'systemd', platform: 'linux' }).method, 'error')
   assert.equal(resolveMethod({ supervisor: 'relaunch' }).method, 'relaunch')
   assert.equal(describeMethod({ method: 'systemd', scope: 'user', unit: 'x.service' }), 'user systemd unit x.service')
+})
+
+test('a placeholder XPC_SERVICE_NAME is never treated as a launchd job', () => {
+  // The GUI login session exports XPC_SERVICE_NAME=0 for every process in it;
+  // treating that as a job would make `launchctl kickstart` target nothing.
+  assert.equal(isLaunchdJobName('0'), false)
+  assert.equal(isLaunchdJobName('123'), false)
+  assert.equal(isLaunchdJobName(''), false)
+  assert.equal(isLaunchdJobName('ai.deepseek.dshweb'), true)
+  assert.deepEqual(launchdContext({ env: { XPC_SERVICE_NAME: '0' }, pid: 42 }), {
+    label: '',
+    trusted: false,
+  })
+  // With the placeholder ignored, the real job is found from the process tree.
+  const resolved = resolveMethod({
+    platform: 'darwin',
+    env: { XPC_SERVICE_NAME: '0' },
+    pid: 42,
+    pidChain: [42],
+    launchdListOutput: '42 0 ai.deepseek.dshweb\n',
+  })
+  assert.equal(resolved.method, 'launchd')
+  assert.equal(resolved.label, 'ai.deepseek.dshweb')
+  // And a placeholder alone does not block the relaunch fallback either.
+  assert.equal(resolveMethod({ platform: 'darwin', env: { XPC_SERVICE_NAME: '0' }, pid: 42, pidChain: [42] }).method, 'relaunch')
+})
+
+test('the start environment decides the launchd job before the process tree', () => {
+  // XPC_SERVICE_NAME is set by launchd on the process itself: no probing and no
+  // slug matching is needed, even when the `launchctl list` output is missing.
+  assert.deepEqual(launchdContext({ env: { XPC_SERVICE_NAME: 'ai.deepseek.dshweb' }, pid: 42 }), {
+    label: 'ai.deepseek.dshweb',
+    trusted: true,
+  })
+  // A label that another process owns is not this process's job.
+  assert.deepEqual(launchdContext({
+    env: { XPC_SERVICE_NAME: 'dsh-restart-worker' },
+    pid: 42,
+    launchdListOutput: '42 0 ai.deepseek.dshweb\n',
+  }), { label: '', trusted: false })
+  assert.deepEqual(resolveMethod({
+    platform: 'darwin',
+    env: { XPC_SERVICE_NAME: 'com.example.wrapper' },
+    pid: 42,
+    pidChain: [42],
+  }), { method: 'launchd', label: 'com.example.wrapper', source: 'detected' })
+})
+
+test('systemd detection uses the unit that owns DSH and never reuses the wrapper node', () => {
+  const mainUnit = '0::/user.slice/user-501.slice/user@501.service/app.slice/dsh.service\n'
+  assert.deepEqual(systemdContext({ cgroupText: mainUnit, pid: 42, env: { SYSTEMD_EXEC_PID: '42' } }), {
+    unit: 'dsh.service',
+    scope: 'user',
+    trusted: true,
+  })
+  // `npm start` inside a service: DSH's own cgroup says session scope, the
+  // wrapper node is in the unit's cgroup, and SYSTEMD_EXEC_PID names the parent.
+  const cgroupFor = (pid) => (pid === 40 ? mainUnit : '0::/user.slice/user-501.slice/session-3.scope\n')
+  const systemd = resolveSystemd({
+    env: { SYSTEMD_EXEC_PID: '40', INVOCATION_ID: 'abc' },
+    cgroupText: cgroupFor(42),
+    pid: 42,
+    pidChain: [42, 41, 40],
+    cgroupFor,
+  })
+  assert.equal(systemd.unit, 'dsh.service')
+  assert.equal(systemd.scope, 'user')
+  assert.equal(systemd.source, 'ancestor')
+
+  // No cgroup evidence and no configured unit: systemd is not claimed just
+  // because an inherited INVOCATION_ID is present.
+  assert.deepEqual(resolveSystemd({
+    env: { INVOCATION_ID: 'abc', SYSTEMD_EXEC_PID: '42' },
+    pid: 42,
+    pidChain: [42],
+  }), {
+    unit: '',
+    scope: 'user',
+    source: '',
+    candidates: [],
+    inUnit: true,
+  })
+})
+
+test('relaunch is refused when a service manager owns the process', () => {
+  // A label in the start environment is used as-is when `launchctl list` does
+  // not contradict it: generic labels are accepted.
+  const supervised = resolveMethod({
+    platform: 'darwin',
+    env: { XPC_SERVICE_NAME: 'com.example.wrapper' },
+    pid: 42,
+    pidChain: [42],
+    probeLaunchd: () => '',
+  })
+  assert.equal(supervised.method, 'launchd')
+  assert.equal(supervised.label, 'com.example.wrapper')
+
+  // A leaked label that `launchctl list` attributes to another process is not
+  // trusted; the ancestor job is still found and used.
+  const contradicted = resolveMethod({
+    platform: 'darwin',
+    env: { XPC_SERVICE_NAME: 'com.example.wrapper' },
+    pid: 42,
+    pidChain: [42],
+    launchdListOutput: '42 0 ai.deepseek.dshweb\n',
+    probeLaunchd: () => 'args = /bin/bash /Users/me/bin/dsh-web-service.sh',
+  })
+  assert.equal(contradicted.method, 'launchd')
+  assert.equal(contradicted.label, 'ai.deepseek.dshweb')
+
+  const refused = resolveMethod({
+    platform: 'darwin',
+    env: {},
+    pid: 42,
+    pidChain: [42],
+    launchdListOutput: '42 0 com.apple.Terminal\n',
+    probeLaunchd: (label) => (label === 'com.apple.Terminal' ? 'Terminal.app' : ''),
+  })
+  // Terminal is not DSH, so nothing shows a DSH supervisor: relaunch is fine.
+  assert.equal(refused.method, 'relaunch')
+
+  const linuxRefused = resolveMethod({
+    platform: 'linux',
+    env: { INVOCATION_ID: 'abc', SYSTEMD_EXEC_PID: '42' },
+    pid: 42,
+    pidChain: [42],
+  })
+  assert.equal(linuxRefused.method, 'error')
+  assert.equal(linuxRefused.supervised, true)
+  assert.match(linuxRefused.hint, /systemdUnit/)
 })
 
 test('after a restart the initiating conversation is told the service is back', async () => {

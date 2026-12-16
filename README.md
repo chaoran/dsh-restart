@@ -39,14 +39,21 @@ The tool is available only to main conversations. It is not a code-reload comman
 
 ## How DSH is restarted
 
-With `supervisor: auto` (the default), the worker tries these in order:
+The worker first reads **how this DSH was started**, then compares the DSH process and its ancestors with the service manager's own records:
+
+- macOS: `XPC_SERVICE_NAME` from the process environment (the launchd job that started it), then `launchctl list` matched against the ancestor pids and the job's `launchctl print` description. Placeholders such as `0` are ignored.
+- Linux: `SYSTEMD_EXEC_PID` / `INVOCATION_ID`, the process's own `/proc/<pid>/cgroup`, then the wrapper's cgroup (`npm start`, `npx dsh`) and the systemd unit of the ancestor process.
+
+With `supervisor: auto` (the default), the worker then tries these in order:
 
 | Order | Method | When |
 | --- | --- | --- |
 | 1 | `restartCommand` | You configured a shell command. |
 | 2 | launchd | macOS, and a DSH launchd job was configured or detected. Runs `launchctl kickstart -k gui/<uid>/<label>`. |
 | 3 | systemd | Linux, and a DSH service unit was configured or detected. Runs `systemctl [--user] restart <unit>`. |
-| 4 | relaunch | No supervisor was found. The worker stops the old process and starts the same Node executable with the same argv and working directory. |
+| 4 | relaunch | Nothing shows a service manager owns the process. The worker stops the old process and starts the same Node executable with the same argv, working directory and environment. |
+
+**Relaunch is never used on a supervised process.** If a service manager owns DSH but its label or unit could not be determined, the restart is refused and the conversation that asked is told which labels or units were seen and which option to set — instead of leaving a dead unit or a second instance behind.
 
 The relaunch fallback keeps DSH running, but a new `dsh web` process prints a new access URL. Its stdout/stderr go to `<dataDir>/restart.log`; look there for the fresh `dsh web: http…` line. If you run DSH under a wrapper that launchd or systemd owns, set `launchdLabel` or `systemdUnit` so the supervisor restarts it instead.
 
@@ -73,8 +80,8 @@ Common options:
 | `enabled` | `true` | Set to `false` to keep the bundle installed but inactive. |
 | `supervisor` | `auto` | Pick the restart method, or force one of `command`, `launchd`, `systemd`, `relaunch`. |
 | `restartCommand` | `""` | A shell command that owns the restart. Used first in `auto`. |
-| `launchdLabel` | `""` | The launchd job label. When empty, the worker looks for a DSH job on the process's ancestor chain. |
-| `systemdUnit` | `""` | The systemd service unit. When empty, it is read from the process's cgroup. |
+| `launchdLabel` | `""` | The launchd job label. When empty, it is taken from `XPC_SERVICE_NAME`, then from the job of the DSH process or an ancestor. |
+| `systemdUnit` | `""` | The systemd service unit. When empty, it is taken from the start environment, DSH's cgroup, or the cgroup of a wrapper (`npm`, `npx`). |
 | `systemdScope` | `auto` | `user`, `system`, or `auto` (based on the cgroup). |
 | `drainTimeoutMs` | `28800000` (8 h) | Maximum time to wait for other conversations before cancelling. |
 | `delayMs` | `3000` | Time between the drain finishing and the restart, so logs and state can flush. |
@@ -95,7 +102,8 @@ Runtime files under the data directory:
 
 - Everyone in this DSH process except the requesting conversation must be idle before a restart. Subagents count; the requesting conversation does not.
 - Do not enable another `dsh_restart` registration at the same time. For example, the older `@local/dsh-admin` bundle has its own `agentRestartTool`; turn that off before using this plugin, or turn this plugin off.
-- Auto-detection is deliberately conservative: it refuses to treat Terminal.app or another unrelated launchd job as the DSH service. If DSH runs under a custom wrapper, set the label or unit explicitly.
+- Auto-detection is deliberately conservative: it refuses to treat Terminal.app or another unrelated launchd job as the DSH service, ignores placeholder labels such as `0`, and refuses to relaunch any process that a service manager owns. If DSH runs under a custom wrapper, set the label or unit explicitly.
+- The relaunch plan contains DSH's environment (file mode `0600`, outside the workspace) because no supervisor is present to supply it to the replacement process. Do not lower the permissions of the data directory.
 - `restartCommand` is trusted local configuration and is executed without a sandbox. Only the owner of the profile should edit it.
 - The plugin never contacts a chat service and never sends prompts except the after-restart notification to the requesting session.
 - Tested with DSH 0.2.2-rc.5 on macOS. Linux systemd detection is unit-tested; Windows is not covered by the test suite.
