@@ -52,6 +52,7 @@ worker 先读**这个 DSH 是怎么被启动的**，再把 DSH 进程及其祖�
 | 2 | launchd | macOS，且配置或自动识别到了 DSH 的 launchd 任务。执行 `launchctl kickstart -k gui/<uid>/<label>`。 |
 | 3 | systemd | Linux，且配置或自动识别到了 DSH 的 service。执行 `systemctl [--user] restart <unit>`。 |
 | 4 | relaunch | 没有任何证据表明 DSH 由服务管理器托管。停掉旧进程，用相同的 Node 可执行文件、argv、工作目录和环境重新启动。 |
+| 5 | Desktop | DSH 进程是打包版 Desktop 应用的 host（`dsh-desktop-host`）。worker 停掉 Desktop 主进程和 host，然后重新打开 app bundle。Desktop host 不能由自己 relaunch：它的 IPC 父进程负责提供启动凭据和一个随机端口。 |
 
 **被服务管理器托管的进程不会走 relaunch。** 如果 DSH 确实由 launchd / systemd 托管、但没能确定 label 或 unit，这次重启会被拒绝，并告诉发起会话看到了哪些 label / unit、该设置哪个配置项——而不是留下一个死掉的 unit，或者再起一个实例。
 

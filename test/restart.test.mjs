@@ -12,6 +12,7 @@ import { createRestartManager, launchRestartWorker, launchdSubmitArgs, runningSe
 import {
   describeMethod,
   detectLaunchdLabel,
+  isDesktopHostPlan,
   isLaunchdJobName,
   isLaunchdServiceJob,
   launchdContext,
@@ -860,4 +861,23 @@ test('the launchd submit wraps the Electron binary with ELECTRON_RUN_AS_NODE', (
     common.execPath,
     common.workerFile, common.dataDir, common.planFile, common.label,
   ])
+})
+
+test('a packaged Desktop host plan restarts the whole application', () => {
+  const desktopPlan = {
+    relaunch: {
+      execPath: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
+      argv: [
+        '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js',
+        '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh',
+        '/Users/x/.dsh/profiles/desktop',
+      ],
+      cwd: '/Users/x/.dsh/profiles/desktop',
+    },
+  }
+  assert.equal(isDesktopHostPlan(desktopPlan), true)
+  assert.equal(isDesktopHostPlan({ relaunch: { argv: ['/p/lib/restart-worker.mjs'] } }), false)
+  assert.equal(isDesktopHostPlan({}), false)
+  assert.equal(isDesktopHostPlan(null), false)
+  assert.equal(describeMethod({ method: 'desktop' }), 'restarting the Desktop application')
 })

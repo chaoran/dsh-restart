@@ -52,6 +52,7 @@ With `supervisor: auto` (the default), the worker then tries these in order:
 | 2 | launchd | macOS, and a DSH launchd job was configured or detected. Runs `launchctl kickstart -k gui/<uid>/<label>`. |
 | 3 | systemd | Linux, and a DSH service unit was configured or detected. Runs `systemctl [--user] restart <unit>`. |
 | 4 | relaunch | Nothing shows a service manager owns the process. The worker stops the old process and starts the same Node executable with the same argv, working directory and environment. |
+| 5 | Desktop | The DSH process is the host of the packaged Desktop app (`dsh-desktop-host`). The worker stops the Desktop main process and the host, then reopens the app bundle. A Desktop host cannot be relaunched by itself: its IPC parent supplies a startup credential and a random port. |
 
 **Relaunch is never used on a supervised process.** If a service manager owns DSH but its label or unit could not be determined, the restart is refused and the conversation that asked is told which labels or units were seen and which option to set — instead of leaving a dead unit or a second instance behind.
 
