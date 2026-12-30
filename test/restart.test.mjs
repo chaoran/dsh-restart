@@ -11,6 +11,7 @@ import { resolveConfig } from '../lib/config.js'
 import { createRestartManager, launchRestartWorker, launchdSubmitArgs, runningSessions } from '../lib/restart.js'
 import {
   describeMethod,
+  desktopOpenEnvironment,
   detectLaunchdLabel,
   isDesktopHostPlan,
   isLaunchdJobName,
@@ -880,4 +881,21 @@ test('a packaged Desktop host plan restarts the whole application', () => {
   assert.equal(isDesktopHostPlan({}), false)
   assert.equal(isDesktopHostPlan(null), false)
   assert.equal(describeMethod({ method: 'desktop' }), 'restarting the Desktop application')
+})
+
+test('the Desktop reopen environment drops the worker Electron flag', () => {
+  const env = desktopOpenEnvironment({
+    ELECTRON_RUN_AS_NODE: '1',
+    XPC_SERVICE_NAME: 'dsh-restart-restart-1-2',
+    PATH: '/usr/bin:/bin',
+    DSH_HOME: '/home/x/.dsh',
+  })
+  assert.equal('ELECTRON_RUN_AS_NODE' in env, false)
+  assert.equal('XPC_SERVICE_NAME' in env, false)
+  assert.equal(env.PATH, '/usr/bin:/bin')
+  assert.equal(env.DSH_HOME, '/home/x/.dsh')
+  // The source object is not mutated.
+  const source = { ELECTRON_RUN_AS_NODE: '1' }
+  desktopOpenEnvironment(source)
+  assert.equal(source.ELECTRON_RUN_AS_NODE, '1')
 })
