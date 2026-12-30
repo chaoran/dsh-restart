@@ -107,7 +107,7 @@ Runtime files under the data directory:
 - The relaunch plan contains DSH's environment (file mode `0600`, outside the workspace) because no supervisor is present to supply it to the replacement process. Do not lower the permissions of the data directory.
 - `restartCommand` is trusted local configuration and is executed without a sandbox. Only the owner of the profile should edit it.
 - The plugin never contacts a chat service and never sends prompts except the after-restart notification to the requesting session.
-- Tested with DSH 0.4.0-rc.2 on macOS (the manifest’s `engines.dsh` is `^0.4.0-rc.2`). Linux systemd detection is unit-tested; Windows is not covered by the test suite.
+- Tested with DSH 0.4.0-rc.2 and 0.2.2-rc.5 on macOS (the manifest’s `engines.dsh` is `^0.2.2-rc.5 || ^0.4.0-rc.2`). Linux systemd detection is unit-tested; Windows is not covered by the test suite.
 
 ## Development
 
