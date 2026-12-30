@@ -106,7 +106,7 @@ relaunch 兜底可以让 DSH 继续运行，但新的 `dsh web` 会打印新的�
 - relaunch 计划文件里带有 DSH 的环境变量（文件权限 `0600`，位于工作区之外），因为此时没有服务管理器为替换进程提供环境。不要把数据目录的权限放宽。
 - `restartCommand` 是受信任的本地配置，不会在沙箱里执行。请不要让不可信的人修改 profile。
 - 插件不连接聊天服务，只会向发起重启的会话发送重启完成通知。
-- 已在 macOS 上用 DSH 0.2.2-rc.5 测试；Linux 的 systemd 识别有单元测试；Windows 不在测试范围内。
+- 已在 macOS 上用 DSH 0.4.0-rc.2 测试（清单里的 `engines.dsh` 为 `^0.4.0-rc.2`）；Linux 的 systemd 识别有单元测试；Windows 不在测试范围内。
 
 ## 开发
 

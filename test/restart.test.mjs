@@ -734,11 +734,26 @@ test('the worker relaunches a replacement process and records success', async (t
     },
   }
   writeFileSync(planFile, JSON.stringify(plan))
-  const result = spawnSync(process.execPath, [workerFile, dataDir, planFile], {
-    encoding: 'utf8',
-    timeout: 30_000,
+  // Run the worker asynchronously: spawnSync would block this test's event
+  // loop, so the waitFor() timer below could never observe the marker.
+  const result = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [workerFile, dataDir, planFile], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+    })
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      reject(new Error('worker timed out'))
+    }, 30_000)
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.once('exit', (status) => {
+      clearTimeout(timer)
+      resolve({ status })
+    })
   })
-  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.status, 0)
   assert.equal(await waitFor(() => existsSync(marker), 5_000), true, 'the replacement never wrote its marker')
   const outcome = JSON.parse(readFileSync(join(dataDir, 'restart-outcome.json'), 'utf8'))
   assert.equal(outcome.ok, true)
