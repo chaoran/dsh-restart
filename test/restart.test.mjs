@@ -8,11 +8,12 @@ import { fileURLToPath } from 'node:url'
 import { createAgentRestartTool, isRestartToolAgent } from '../lib/agent-restart.js'
 import { installAgentRestartTools } from '../index.js'
 import { resolveConfig } from '../lib/config.js'
-import { createRestartManager, runningSessions } from '../lib/restart.js'
+import { createRestartManager, launchRestartWorker, launchdSubmitArgs, runningSessions } from '../lib/restart.js'
 import {
   describeMethod,
   detectLaunchdLabel,
   isLaunchdJobName,
+  isLaunchdServiceJob,
   launchdContext,
   parseLaunchdList,
   parseSystemdCgroup,
@@ -129,6 +130,50 @@ test('launchd detection ignores an unrelated Terminal job', () => {
     configuredLabel: 'com.example.explicit',
     launchdListOutput: '',
   }), 'com.example.explicit')
+})
+
+test('a Desktop application job is not mistaken for a launchd service', () => {
+  // macOS LaunchServices submits a GUI app through runningboardd as an
+  // `application.com....` job. A packaged DSH Desktop host runs inside one;
+  // treating it as a service would make the worker `launchctl kickstart` the
+  // app's job instead of the DSH service (and crash-relaunching the app).
+  const appLabel = 'application.com.deepseek.dsh.35687663.35688219'
+  const appDescription = [
+    'gui/501/application.com.deepseek.dsh = {',
+    '\tactive count = 7',
+    '\tpath = (submitted by runningboardd.475)',
+    '\ttype = Submitted',
+    '\tmanaged_by = com.apple.runningboard',
+    '\tstate = running',
+    '\tprogram = /Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
+    '}',
+  ].join('\n')
+  assert.equal(isLaunchdServiceJob(appDescription), false)
+  assert.equal(isLaunchdServiceJob('path = /Users/x/Library/LaunchAgents/ai.deepseek.dshweb.plist'), true)
+  assert.equal(isLaunchdServiceJob(''), true)
+
+  // A chain containing a real service job below the app job still picks the
+  // service job (a wrapper job whose descendant is the service).
+  assert.equal(detectLaunchdLabel({
+    platform: 'darwin',
+    launchdListOutput: `17336 0 ${appLabel}\n651 0 ai.deepseek.dshweb\n`,
+    pidChain: [17336, 651],
+    probe: (label) => (label === appLabel
+      ? appDescription
+      : 'path = /Users/x/Library/LaunchAgents/ai.deepseek.dshweb.plist\nprogram = /bin/bash\narguments = { /bin/bash /Users/x/.dsh/bin/dsh-web-service.sh }'),
+  }), 'ai.deepseek.dshweb')
+
+  // A Desktop host's own chain is only the application job (the real DSH web
+  // service runs as a separate process). Detection yields no label, so the
+  // relaunch fallback can run instead of restarting an unrelated service.
+  assert.equal(detectLaunchdLabel({
+    platform: 'darwin',
+    launchdListOutput: `17336 0 ${appLabel}\n651 0 ai.deepseek.dshweb\n`,
+    pidChain: [17363, 17336],
+    probe: (label) => (label === appLabel
+      ? appDescription
+      : 'path = /Users/x/Library/LaunchAgents/ai.deepseek.dshweb.plist\nprogram = /bin/bash'),
+  }), '')
 })
 
 test('resolveMethod follows the documented priority', () => {
@@ -789,4 +834,30 @@ test('the worker records a failed custom command and leaves the old process alon
   assert.equal(outcome.ok, false)
   assert.equal(outcome.method, 'command')
   assert.match(outcome.error, /Command failed/)
+})
+
+test('the launchd submit wraps the Electron binary with ELECTRON_RUN_AS_NODE', () => {
+  const common = {
+    label: 'dsh-restart-restart-1-2',
+    logFile: '/tmp/restart.log',
+    execPath: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
+    workerFile: '/p/lib/restart-worker.mjs',
+    dataDir: '/tmp/d',
+    planFile: '/tmp/d/plan.json',
+  }
+  // Packaged Electron DSH: the submitted command must set the flag, or Electron
+  // starts as a GUI app and never runs the worker. This holds even when the
+  // caller (a Desktop host) already has ELECTRON_RUN_AS_NODE=1, because
+  // launchctl submit does not inherit the caller's environment.
+  assert.deepEqual(launchdSubmitArgs({ ...common, electron: true }), [
+    'submit', '-l', 'dsh-restart-restart-1-2', '-o', '/tmp/restart.log', '-e', '/tmp/restart.log', '--',
+    '/usr/bin/env', 'ELECTRON_RUN_AS_NODE=1', common.execPath,
+    common.workerFile, common.dataDir, common.planFile, common.label,
+  ])
+  // Plain node (not Electron): no env wrapper.
+  assert.deepEqual(launchdSubmitArgs({ ...common, electron: false }), [
+    'submit', '-l', 'dsh-restart-restart-1-2', '-o', '/tmp/restart.log', '-e', '/tmp/restart.log', '--',
+    common.execPath,
+    common.workerFile, common.dataDir, common.planFile, common.label,
+  ])
 })
